@@ -228,6 +228,37 @@
                     android:text="Comandas" />
             </LinearLayout>
             <LinearLayout
+                android:id="@+id/tableFilters"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+                <Button
+                    android:id="@+id/allTablesFilterButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minHeight="0dp"
+                    android:text="Todas"
+                    android:textSize="11sp" />
+                <Button
+                    android:id="@+id/freeTablesFilterButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minHeight="0dp"
+                    android:text="Livres"
+                    android:textSize="11sp" />
+                <Button
+                    android:id="@+id/occupiedTablesFilterButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minHeight="0dp"
+                    android:text="Ocupadas"
+                    android:textSize="11sp" />
+            </LinearLayout>
+            <LinearLayout
                 android:id="@+id/workItemsContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

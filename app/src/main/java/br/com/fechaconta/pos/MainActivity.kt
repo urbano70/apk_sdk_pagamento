@@ -57,6 +57,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var refreshWorkItemsButton: Button
     private lateinit var tablesTabButton: Button
     private lateinit var commandsTabButton: Button
+    private lateinit var tableFilters: LinearLayout
+    private lateinit var allTablesFilterButton: Button
+    private lateinit var freeTablesFilterButton: Button
+    private lateinit var occupiedTablesFilterButton: Button
     private lateinit var printReceiptButton: Button
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -68,7 +72,9 @@ class MainActivity : AppCompatActivity() {
     private var pendingPaymentAttemptId: String? = null
     private var currentOrderId: String? = null
     private var currentWorkItems = org.json.JSONArray()
+    private var currentTables = org.json.JSONArray()
     private var showCommands = false
+    private var tableFilter = "ALL"
 
     private val qrScanner = registerForActivityResult(ScanContract()) { result ->
         val content = result.contents
@@ -106,6 +112,10 @@ class MainActivity : AppCompatActivity() {
         refreshWorkItemsButton = findViewById(R.id.refreshWorkItemsButton)
         tablesTabButton = findViewById(R.id.tablesTabButton)
         commandsTabButton = findViewById(R.id.commandsTabButton)
+        tableFilters = findViewById(R.id.tableFilters)
+        allTablesFilterButton = findViewById(R.id.allTablesFilterButton)
+        freeTablesFilterButton = findViewById(R.id.freeTablesFilterButton)
+        occupiedTablesFilterButton = findViewById(R.id.occupiedTablesFilterButton)
         printReceiptButton = findViewById(R.id.printReceiptButton)
         findViewById<View>(R.id.rootScroll).requestFocus()
         styleBrandControls()
@@ -122,8 +132,11 @@ class MainActivity : AppCompatActivity() {
         payDebitButton.setOnClickListener { lifecycleScope.launch { createPaymentAttempt("DEBIT") } }
         payPixButton.setOnClickListener { lifecycleScope.launch { createPaymentAttempt("PIX") } }
         refreshWorkItemsButton.setOnClickListener { lifecycleScope.launch { loadWorkItems() } }
-        tablesTabButton.setOnClickListener { showCommands = false; renderWorkItems(currentWorkItems) }
-        commandsTabButton.setOnClickListener { showCommands = true; renderWorkItems(currentWorkItems) }
+        tablesTabButton.setOnClickListener { showCommands = false; tableFilters.visibility = View.VISIBLE; renderWorkItems(currentWorkItems) }
+        commandsTabButton.setOnClickListener { showCommands = true; tableFilters.visibility = View.GONE; renderWorkItems(currentWorkItems) }
+        allTablesFilterButton.setOnClickListener { tableFilter = "ALL"; renderSalon(currentTables) }
+        freeTablesFilterButton.setOnClickListener { tableFilter = "FREE"; renderSalon(currentTables) }
+        occupiedTablesFilterButton.setOnClickListener { tableFilter = "OCCUPIED"; renderSalon(currentTables) }
         printReceiptButton.setOnClickListener { printReceipt() }
 
         val savedSession = getSharedPreferences("terminal_session", MODE_PRIVATE)
@@ -352,26 +365,35 @@ class MainActivity : AppCompatActivity() {
         setBusy(true, "Carregando mesas e comandas pendentes...")
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                val request = Request.Builder()
-                    .url("$apiBaseUrl/api/stone-terminals/work-items")
-                    .get()
-                    .header("Accept", "application/json")
-                    .header("Authorization", "Bearer $userSessionToken")
-                    .build()
-                httpClient.newCall(request).execute().use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        val code = runCatching { JSONObject(raw).optString("error") }.getOrNull().orEmpty()
-                        error(code.ifBlank { "Falha ao carregar pedidos (${response.code})" })
+                fun getJson(path: String): JSONObject {
+                    val request = Request.Builder()
+                        .url("$apiBaseUrl$path")
+                        .get()
+                        .header("Accept", "application/json")
+                        .header("Authorization", "Bearer $userSessionToken")
+                        .build()
+                    return httpClient.newCall(request).execute().use { response ->
+                        val raw = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) {
+                            val code = runCatching { JSONObject(raw).optString("error") }.getOrNull().orEmpty()
+                            error(code.ifBlank { "Falha ao carregar dados (${response.code})" })
+                        }
+                        JSONObject(raw)
                     }
-                    JSONObject(raw).optJSONArray("items") ?: org.json.JSONArray()
                 }
+                val salon = getJson("/api/stone-terminals/tables")
+                val workItems = getJson("/api/stone-terminals/work-items")
+                Pair(
+                    salon.optJSONArray("tables") ?: org.json.JSONArray(),
+                    workItems.optJSONArray("items") ?: org.json.JSONArray(),
+                )
             }
         }
-        result.onSuccess { items ->
-            currentWorkItems = items
-            renderWorkItems(items)
-            setBusy(false, if (items.length() == 0) "Nenhuma mesa ou comanda pendente" else "Selecione uma mesa ou comanda")
+        result.onSuccess { (tables, workItems) ->
+            currentTables = tables
+            currentWorkItems = workItems
+            renderWorkItems(workItems)
+            setBusy(false, if (tables.length() == 0 && workItems.length() == 0) "Nenhuma mesa ou comanda pendente" else "Selecione uma mesa ou comanda")
         }.onFailure { error ->
             setBusy(false, "Não foi possível carregar as mesas e comandas")
             toast(error.message ?: "Erro ao carregar pedidos")
@@ -389,9 +411,10 @@ class MainActivity : AppCompatActivity() {
         workItemsContainer.visibility = View.VISIBLE
 
         if (!showCommands) {
-            renderSalon(items)
+            renderSalon(currentTables)
             styleTab(tablesTabButton, true)
             styleTab(commandsTabButton, false)
+            styleTableFilterButtons()
             return
         }
 
@@ -450,21 +473,17 @@ class MainActivity : AppCompatActivity() {
         styleTab(tablesTabButton, false)
     }
 
-    private fun renderSalon(items: org.json.JSONArray) {
-        val configuredCount = getSharedPreferences("terminal_config", MODE_PRIVATE)
-            .getInt("tables_count", 40)
-        val tableCount = if (configuredCount > 0) configuredCount else 40
-        val occupiedByTable = linkedMapOf<Int, JSONObject>()
-
-        for (index in 0 until items.length()) {
-            val item = items.optJSONObject(index) ?: continue
-            if (item.optBoolean("isComanda", false)) continue
-            val tableNumber = extractTableNumber(item.optString("tableId")) ?: continue
-            occupiedByTable[tableNumber] = item
+    private fun renderSalon(tables: org.json.JSONArray) {
+        val allTables = (0 until tables.length()).mapNotNull { tables.optJSONObject(it) }
+        val occupiedCount = allTables.count { it.optString("status").equals("occupied", ignoreCase = true) }
+        val freeCount = (allTables.size - occupiedCount).coerceAtLeast(0)
+        val filteredTables = allTables.filter { table ->
+            when (tableFilter) {
+                "FREE" -> !table.optString("status").equals("occupied", ignoreCase = true)
+                "OCCUPIED" -> table.optString("status").equals("occupied", ignoreCase = true)
+                else -> true
+            }
         }
-
-        val occupiedCount = occupiedByTable.keys.count { it in 1..tableCount }
-        val freeCount = (tableCount - occupiedCount).coerceAtLeast(0)
 
         val summaryRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -474,7 +493,7 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, 5, 0) })
         summaryRow.addView(createSummaryCard("MESAS LIVRES", freeCount, Color.rgb(100, 116, 139), false),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(5, 0, 5, 0) })
-        summaryRow.addView(createSummaryCard("TODAS", tableCount, Color.rgb(3, 5, 5), false),
+        summaryRow.addView(createSummaryCard("TODAS", allTables.size, Color.rgb(3, 5, 5), false),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(5, 0, 0, 0) })
         workItemsContainer.addView(summaryRow)
 
@@ -483,20 +502,28 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 14, 0, 0)
         }
         var row: LinearLayout? = null
-        for (number in 1..tableCount) {
-            if ((number - 1) % 4 == 0) {
+        for ((index, table) in filteredTables.withIndex()) {
+            if (index % 4 == 0) {
                 row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 grid.addView(row, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     setMargins(0, 0, 0, 8)
                 })
             }
-            val item = occupiedByTable[number]
-            val card = createTableCard(number, item)
+            val card = createTableCard(table, index)
             row?.addView(card, LinearLayout.LayoutParams(0, 102, 1f).apply {
-                setMargins(if ((number - 1) % 4 == 0) 0 else 4, 0, 4, 0)
+                setMargins(if (index % 4 == 0) 0 else 4, 0, 4, 0)
+            })
+        }
+        if (filteredTables.isEmpty()) {
+            workItemsContainer.addView(TextView(this).apply {
+                text = if (tableFilter == "FREE") "Nenhuma mesa livre" else "Nenhuma mesa ocupada"
+                setTextColor(Color.rgb(83, 103, 122))
+                textSize = 16f
+                setPadding(8, 18, 8, 18)
             })
         }
         workItemsContainer.addView(grid)
+        styleTableFilterButtons()
     }
 
     private fun createSummaryCard(title: String, count: Int, accent: Int, occupied: Boolean): View {
@@ -530,8 +557,12 @@ class MainActivity : AppCompatActivity() {
         return card
     }
 
-    private fun createTableCard(number: Int, item: JSONObject?): View {
-        val occupied = item != null
+    private fun createTableCard(table: JSONObject, position: Int): View {
+        val number = table.optInt("number", 0).takeIf { it > 0 }
+            ?: extractTableNumber(table.optString("id"))
+            ?: position + 1
+        val occupied = table.optString("status").equals("occupied", ignoreCase = true)
+        val label = table.optString("name").ifBlank { "Mesa ${number.toString().padStart(2, '0')}" }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -547,10 +578,10 @@ class MainActivity : AppCompatActivity() {
                     setStroke(1, Color.rgb(213, 221, 217))
                 }
             }
-            contentDescription = "Mesa ${number.toString().padStart(2, '0')} ${if (occupied) "ocupada" else "livre"}"
+            contentDescription = "$label ${if (occupied) "ocupada" else "livre"}"
             setOnClickListener {
-                if (item != null) {
-                    val orderId = item.optString("orderId")
+                val orderId = table.optString("orderId")
+                if (occupied && orderId.isNotBlank() && orderId != "null") {
                     lifecycleScope.launch { loadOrderDetail(orderId, "Mesa ${number.toString().padStart(2, '0')}") }
                 } else {
                     showStatus("Mesa ${number.toString().padStart(2, '0')} livre")
@@ -580,7 +611,7 @@ class MainActivity : AppCompatActivity() {
         })
         card.addView(titleRow)
         card.addView(TextView(this).apply {
-            text = if (occupied) formatCurrency(item?.optDouble("amount", 0.0) ?: 0.0) else "—"
+            text = if (occupied) formatCurrency(table.optDouble("amount", 0.0)) else "—"
             textSize = 13f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(if (occupied) Color.rgb(3, 5, 5) else Color.rgb(100, 116, 139))
@@ -711,6 +742,7 @@ class MainActivity : AppCompatActivity() {
             .forEach { it.setTextColor(Color.rgb(3, 5, 5)) }
         styleTab(tablesTabButton, true)
         styleTab(commandsTabButton, false)
+        styleTableFilterButtons()
     }
 
     private fun styleTab(button: Button, active: Boolean) {
@@ -719,6 +751,12 @@ class MainActivity : AppCompatActivity() {
         )
         button.setTextColor(Color.rgb(3, 5, 5))
         button.alpha = if (active) 1f else 0.72f
+    }
+
+    private fun styleTableFilterButtons() {
+        styleTab(allTablesFilterButton, tableFilter == "ALL")
+        styleTab(freeTablesFilterButton, tableFilter == "FREE")
+        styleTab(occupiedTablesFilterButton, tableFilter == "OCCUPIED")
     }
 
     private fun printReceipt() {
