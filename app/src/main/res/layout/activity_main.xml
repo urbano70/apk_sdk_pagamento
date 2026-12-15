@@ -161,6 +161,22 @@
                 android:textColor="#030505"
                 android:textStyle="bold"
                 android:text="Entrar" />
+            <Button
+                android:id="@+id/changeEstablishmentButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:layout_marginTop="2dp"
+                android:backgroundTint="#E7ECE9"
+                android:elevation="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="Trocar estabelecimento"
+                android:textAllCaps="false"
+                android:textColor="#64748B"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <LinearLayout

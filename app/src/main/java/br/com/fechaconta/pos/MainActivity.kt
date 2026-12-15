@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var loginPanel: LinearLayout
     private lateinit var pinInput: EditText
     private lateinit var loginButton: Button
+    private lateinit var changeEstablishmentButton: Button
     private lateinit var waiterPanel: LinearLayout
     private lateinit var workItemsContainer: LinearLayout
     private lateinit var orderDetailPanel: LinearLayout
@@ -102,6 +103,7 @@ class MainActivity : AppCompatActivity() {
         loginPanel = findViewById(R.id.loginPanel)
         pinInput = findViewById(R.id.pinInput)
         loginButton = findViewById(R.id.loginButton)
+        changeEstablishmentButton = findViewById(R.id.changeEstablishmentButton)
         waiterPanel = findViewById(R.id.waiterPanel)
         workItemsContainer = findViewById(R.id.workItemsContainer)
         orderDetailPanel = findViewById(R.id.orderDetailPanel)
@@ -136,6 +138,7 @@ class MainActivity : AppCompatActivity() {
         loginButton.setOnClickListener {
             lifecycleScope.launch { loginOperator(pinInput.text?.toString().orEmpty()) }
         }
+        changeEstablishmentButton.setOnClickListener { confirmChangeEstablishment() }
         backToWorkItemsButton.setOnClickListener {
             orderDetailPanel.visibility = View.GONE
             workItemsContainer.visibility = View.VISIBLE
@@ -366,6 +369,33 @@ class MainActivity : AppCompatActivity() {
             setBusy(false, "PIN não autorizado")
             toast(error.message ?: "Não foi possível autenticar")
         }
+    }
+
+    private fun confirmChangeEstablishment() {
+        hideKeyboard()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Trocar estabelecimento?")
+            .setMessage("A ativação atual será removida deste terminal. Para usar outro estabelecimento, você precisará ler um novo QR Code.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Trocar") { _, _ -> changeEstablishment() }
+            .show()
+    }
+
+    private fun changeEstablishment() {
+        clearActivation()
+        getSharedPreferences("waiter_session", MODE_PRIVATE).edit().clear().commit()
+        currentOrderId = null
+        currentOrderItems = org.json.JSONArray()
+        currentWorkItems = org.json.JSONArray()
+        currentTables = org.json.JSONArray()
+        pinInput.text?.clear()
+        orderDetailPanel.visibility = View.GONE
+        waiterPanel.visibility = View.GONE
+        loginPanel.visibility = View.GONE
+        activationPanel.visibility = View.VISIBLE
+        scanButton.visibility = View.VISIBLE
+        notificationText.visibility = View.GONE
+        setBusy(false, "Leia o QR Code do novo estabelecimento")
     }
 
     private suspend fun loadWorkItems() {
