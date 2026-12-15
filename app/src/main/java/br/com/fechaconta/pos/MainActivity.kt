@@ -474,13 +474,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderSalon(tables: org.json.JSONArray) {
+        // Os filtros chamam este método diretamente. Limpar antes de renderizar
+        // evita empilhar outra grade abaixo da anterior a cada toque.
+        workItemsContainer.removeAllViews()
         val allTables = (0 until tables.length()).mapNotNull { tables.optJSONObject(it) }
-        val occupiedCount = allTables.count { it.optString("status").equals("occupied", ignoreCase = true) }
+        val occupiedCount = allTables.count { isOccupiedTable(it) }
         val freeCount = (allTables.size - occupiedCount).coerceAtLeast(0)
         val filteredTables = allTables.filter { table ->
             when (tableFilter) {
-                "FREE" -> !table.optString("status").equals("occupied", ignoreCase = true)
-                "OCCUPIED" -> table.optString("status").equals("occupied", ignoreCase = true)
+                "FREE" -> !isOccupiedTable(table)
+                "OCCUPIED" -> isOccupiedTable(table)
                 else -> true
             }
         }
@@ -510,7 +513,7 @@ class MainActivity : AppCompatActivity() {
                 })
             }
             val card = createTableCard(table, index)
-            row?.addView(card, LinearLayout.LayoutParams(0, 102, 1f).apply {
+            row?.addView(card, LinearLayout.LayoutParams(0, 116, 1f).apply {
                 setMargins(if (index % 4 == 0) 0 else 4, 0, 4, 0)
             })
         }
@@ -561,7 +564,7 @@ class MainActivity : AppCompatActivity() {
         val number = table.optInt("number", 0).takeIf { it > 0 }
             ?: extractTableNumber(table.optString("id"))
             ?: position + 1
-        val occupied = table.optString("status").equals("occupied", ignoreCase = true)
+        val occupied = isOccupiedTable(table)
         val label = table.optString("name").ifBlank { "Mesa ${number.toString().padStart(2, '0')}" }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -594,13 +597,13 @@ class MainActivity : AppCompatActivity() {
         }
         titleRow.addView(TextView(this).apply {
             text = number.toString().padStart(2, '0')
-            textSize = 22f
+            textSize = 25f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.rgb(3, 5, 5))
         }, LinearLayout.LayoutParams(0, -2, 1f))
         titleRow.addView(TextView(this).apply {
             text = if (occupied) "OCUPADA" else "LIVRE"
-            textSize = 8f
+            textSize = 9f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(if (occupied) Color.WHITE else Color.rgb(100, 116, 139))
             setPadding(5, 3, 5, 3)
@@ -612,7 +615,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(titleRow)
         card.addView(TextView(this).apply {
             text = if (occupied) formatCurrency(table.optDouble("amount", 0.0)) else "—"
-            textSize = 13f
+            textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(if (occupied) Color.rgb(3, 5, 5) else Color.rgb(100, 116, 139))
             setPadding(0, 12, 0, 0)
@@ -625,6 +628,13 @@ class MainActivity : AppCompatActivity() {
     private fun extractTableNumber(value: String): Int? {
         val digits = Regex("\\d+").find(value)?.value ?: return null
         return digits.toIntOrNull()
+    }
+
+    private fun isOccupiedTable(table: JSONObject): Boolean {
+        val status = table.optString("status").trim().lowercase()
+        return status in setOf("occupied", "ocupada", "ocupado", "busy", "open") ||
+            table.optInt("itemsCount", 0) > 0 ||
+            table.optDouble("amount", 0.0) > 0.0
     }
 
     private suspend fun loadOrderDetail(orderId: String, label: String) {
