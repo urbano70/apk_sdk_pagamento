@@ -1,0 +1,649 @@
+package br.com.fechaconta.pos
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.inputmethod.InputMethodManager
+import android.net.Uri
+import android.os.Bundle
+import android.util.Log
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.view.View
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/** Fases 1 e 2: ativação por QR Code e carregamento de configuração mínima. */
+class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private const val TAG = "FechaContaPOS"
+    }
+
+    private lateinit var statusText: TextView
+    private lateinit var notificationText: TextView
+    private lateinit var scanButton: Button
+    private lateinit var loginPanel: LinearLayout
+    private lateinit var pinInput: EditText
+    private lateinit var loginButton: Button
+    private lateinit var waiterPanel: LinearLayout
+    private lateinit var workItemsContainer: LinearLayout
+    private lateinit var orderDetailPanel: LinearLayout
+    private lateinit var orderDetailTitle: TextView
+    private lateinit var orderDetailItems: LinearLayout
+    private lateinit var orderDetailAmount: TextView
+    private lateinit var backToWorkItemsButton: Button
+    private lateinit var payCreditButton: Button
+    private lateinit var payDebitButton: Button
+    private lateinit var payPixButton: Button
+    private lateinit var refreshWorkItemsButton: Button
+    private lateinit var tablesTabButton: Button
+    private lateinit var commandsTabButton: Button
+    private lateinit var printReceiptButton: Button
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(20, TimeUnit.SECONDS)
+        .build()
+    private val apiBaseUrl = "https://api.fechaconta.app" // substituir pela API real
+    private var pendingPaymentAttemptId: String? = null
+    private var currentOrderId: String? = null
+    private var currentWorkItems = org.json.JSONArray()
+    private var showCommands = false
+
+    private val qrScanner = registerForActivityResult(ScanContract()) { result ->
+        val content = result.contents
+        if (content.isNullOrBlank()) {
+            setBusy(false, "Nenhum QR Code foi lido. Tente novamente.")
+            toast("Leitura cancelada ou QR Code não reconhecido")
+            return@registerForActivityResult
+        }
+        showStatus("QR Code lido. Enviando para o servidor...")
+        toast("QR Code lido. Validando ativação...")
+        lifecycleScope.launch { activateTerminal(content.trim()) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        statusText = findViewById(R.id.statusText)
+        notificationText = findViewById(R.id.notificationText)
+        scanButton = findViewById(R.id.scanButton)
+        loginPanel = findViewById(R.id.loginPanel)
+        pinInput = findViewById(R.id.pinInput)
+        loginButton = findViewById(R.id.loginButton)
+        waiterPanel = findViewById(R.id.waiterPanel)
+        workItemsContainer = findViewById(R.id.workItemsContainer)
+        orderDetailPanel = findViewById(R.id.orderDetailPanel)
+        orderDetailTitle = findViewById(R.id.orderDetailTitle)
+        orderDetailItems = findViewById(R.id.orderDetailItems)
+        orderDetailAmount = findViewById(R.id.orderDetailAmount)
+        backToWorkItemsButton = findViewById(R.id.backToWorkItemsButton)
+        payCreditButton = findViewById(R.id.payCreditButton)
+        payDebitButton = findViewById(R.id.payDebitButton)
+        payPixButton = findViewById(R.id.payPixButton)
+        refreshWorkItemsButton = findViewById(R.id.refreshWorkItemsButton)
+        tablesTabButton = findViewById(R.id.tablesTabButton)
+        commandsTabButton = findViewById(R.id.commandsTabButton)
+        printReceiptButton = findViewById(R.id.printReceiptButton)
+        findViewById<View>(R.id.rootScroll).requestFocus()
+        scanButton.setOnClickListener { launchQrScanner() }
+        loginButton.setOnClickListener {
+            lifecycleScope.launch { loginOperator(pinInput.text?.toString().orEmpty()) }
+        }
+        backToWorkItemsButton.setOnClickListener {
+            orderDetailPanel.visibility = View.GONE
+            workItemsContainer.visibility = View.VISIBLE
+            lifecycleScope.launch { loadWorkItems() }
+        }
+        payCreditButton.setOnClickListener { lifecycleScope.launch { createPaymentAttempt("CREDIT") } }
+        payDebitButton.setOnClickListener { lifecycleScope.launch { createPaymentAttempt("DEBIT") } }
+        payPixButton.setOnClickListener { lifecycleScope.launch { createPaymentAttempt("PIX") } }
+        refreshWorkItemsButton.setOnClickListener { lifecycleScope.launch { loadWorkItems() } }
+        tablesTabButton.setOnClickListener { showCommands = false; renderWorkItems(currentWorkItems) }
+        commandsTabButton.setOnClickListener { showCommands = true; renderWorkItems(currentWorkItems) }
+        printReceiptButton.setOnClickListener { printReceipt() }
+
+        val savedSession = getSharedPreferences("terminal_session", MODE_PRIVATE)
+            .getString("terminal_session_token", null)
+        if (!savedSession.isNullOrBlank()) {
+            scanButton.visibility = android.view.View.GONE
+            setBusy(true, "Terminal ativado. Restaurando configuração...")
+            lifecycleScope.launch { loadInitialConfiguration(savedSession) }
+        } else {
+            scanButton.visibility = android.view.View.VISIBLE
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+
+        val attemptId = pendingPaymentAttemptId
+        if (attemptId == null || intent == null) return
+
+        val result = StonePaymentGateway.parseResult(intent, attemptId)
+        if (result == null) return
+
+        if (result.success) {
+            showStatus("Pagamento aprovado. Enviando confirmação ao backend...")
+            // Próximo passo: POST idempotente do resultado no backend.
+        } else {
+            showStatus(result.message ?: "Pagamento não aprovado (${result.code ?: "sem código"})")
+        }
+        pendingPaymentAttemptId = null
+    }
+
+    /** Chamar somente com uma PaymentAttempt criada e validada pelo backend. */
+    private fun startStonePayment(attempt: PaymentAttempt) {
+        pendingPaymentAttemptId = attempt.paymentAttemptId
+        try {
+            StonePaymentGateway(this).startPayment(attempt)
+            showStatus("Aguardando pagamento no aplicativo Stone...")
+        } catch (error: StonePaymentUnavailableException) {
+            pendingPaymentAttemptId = null
+            showStatus(error.message ?: "Aplicativo Stone indisponível")
+        }
+    }
+
+    private fun launchQrScanner() {
+        val options = ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt("Aponte a câmera para o QR Code de ativação")
+            setBeepEnabled(false)
+            setOrientationLocked(true)
+        }
+        qrScanner.launch(options)
+    }
+
+    private suspend fun activateTerminal(qrContent: String) {
+        setBusy(true, "Validando ativação...")
+        toast("Conectando ao servidor de ativação...")
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val deviceId = getOrCreateDeviceId()
+                val payload = JSONObject().apply {
+                    put("activationToken", extractActivationToken(qrContent))
+                    put("deviceId", deviceId)
+                    put("terminalSerial", readTerminalSerial())
+                    put("model", "SUNMI_P2_B")
+                    put("appVersion", BuildConfig.VERSION_NAME)
+                }
+                val request = Request.Builder()
+                    .url("$apiBaseUrl/api/stone-terminals/activate")
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .header("X-Device-Id", deviceId)
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    Log.i(TAG, "Ativação HTTP ${response.code}; corpo=${raw.take(300)}")
+                    toast("Servidor respondeu HTTP ${response.code}")
+                    if (!response.isSuccessful) {
+                        val message = runCatching {
+                            val errorJson = JSONObject(raw)
+                            errorJson.optString("message")
+                                .ifBlank { errorJson.optString("error") }
+                        }
+                            .getOrNull().orEmpty()
+                        error(message.ifBlank { "Ativação recusada pelo servidor (HTTP ${response.code})" })
+                    }
+                    check(raw.isNotBlank()) { "Servidor respondeu vazio (HTTP ${response.code})" }
+                    parseActivationResponse(raw)
+                }
+            }
+        }
+
+        try {
+            val activation = result.getOrThrow()
+            saveActivation(activation)
+            setBusy(true, "Ativação aceita. Carregando configuração...")
+            toast("Sessão do terminal recebida")
+            showStatus("Terminal ativado para ${activation.companyName}. Carregando dados...")
+            lifecycleScope.launch { loadInitialConfiguration(activation.sessionToken) }
+        } catch (error: Throwable) {
+            val message = error.message?.ifBlank { null } ?: "Não foi possível concluir a ativação"
+            Log.e(TAG, "Falha no pós-processamento da ativação", error)
+            setBusy(false, message)
+            toast(message)
+        }
+    }
+
+    private suspend fun loadInitialConfiguration(sessionToken: String) {
+        showStatus("Sessão recebida. Consultando configuração do estabelecimento...")
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Request.Builder()
+                    .url("$apiBaseUrl/api/stone-terminals/me")
+                    .get()
+                    .header("Accept", "application/json")
+                    .header("Authorization", "Bearer $sessionToken")
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (response.code == 401) error("STONE_TERMINAL_SESSION_INVALID")
+                    if (!response.isSuccessful) error("Falha ao carregar configuração (${response.code})")
+                    check(raw.isNotBlank()) { "Configuração respondeu vazia (HTTP ${response.code})" }
+                    parseTerminalConfiguration(raw)
+                }
+            }
+        }
+
+        result.onSuccess { config ->
+            saveConfiguration(config)
+            setBusy(false, "Pronto: ${config.companyName} · ${config.tablesCount} mesas · ${config.commandsCount} comandas")
+            scanButton.visibility = android.view.View.GONE
+            loginPanel.visibility = View.VISIBLE
+            pinInput.clearFocus()
+        }.onFailure { error ->
+            val message = error.message ?: "Não foi possível carregar a configuração"
+            Log.e(TAG, "Falha na configuração", error)
+            if (error.message == "STONE_TERMINAL_SESSION_INVALID") {
+                clearActivation()
+                scanButton.visibility = android.view.View.VISIBLE
+                setBusy(false, "Sessão expirada. Leia um novo QR Code para ativar.")
+            } else {
+                setBusy(false, message)
+            }
+            loginPanel.visibility = android.view.View.GONE
+            if (error.message != "STONE_TERMINAL_SESSION_INVALID") toast(message)
+        }
+    }
+
+    private suspend fun loginOperator(pin: String) {
+        if (!pin.matches(Regex("\\d{4}"))) {
+            toast("Informe um PIN de 4 dígitos")
+            return
+        }
+        val sessionToken = getSharedPreferences("terminal_session", MODE_PRIVATE)
+            .getString("terminal_session_token", null)
+        if (sessionToken.isNullOrBlank()) {
+            toast("Ative o terminal antes de entrar")
+            return
+        }
+        setBusy(true, "Validando usuário...")
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject().put("pin", pin)
+                val request = Request.Builder()
+                    .url("$apiBaseUrl/api/stone-terminals/login")
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer $sessionToken")
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val code = runCatching { JSONObject(raw).optString("error") }.getOrNull().orEmpty()
+                        error(code.ifBlank { "PIN recusado" })
+                    }
+                    val json = JSONObject(raw)
+                    check(json.optBoolean("authenticated", false)) { "Usuário não autenticado" }
+                    json
+                }
+            }
+        }
+        result.onSuccess { json ->
+            val name = json.optString("name", "Usuário")
+            val role = json.optString("role", "waiter")
+            val userSessionToken = json.optString("userSessionToken").trim()
+            if (userSessionToken.isBlank()) {
+                setBusy(false, "O servidor não retornou a sessão do garçom")
+                toast("Não foi possível iniciar a sessão do garçom")
+                return@onSuccess
+            }
+            getSharedPreferences("waiter_session", MODE_PRIVATE).edit()
+                .putString("user_session_token", userSessionToken)
+                .putString("user_id", json.optString("userId"))
+                .putString("user_name", name)
+                .putString("role", role)
+                .commit()
+            pinInput.text?.clear()
+            hideKeyboard()
+            pinInput.clearFocus()
+            loginPanel.visibility = View.GONE
+            waiterPanel.visibility = View.VISIBLE
+            orderDetailPanel.visibility = View.GONE
+            setBusy(false, "Olá, $name · perfil $role")
+            lifecycleScope.launch { loadWorkItems() }
+        }.onFailure { error ->
+            setBusy(false, "PIN não autorizado")
+            toast(error.message ?: "Não foi possível autenticar")
+        }
+    }
+
+    private suspend fun loadWorkItems() {
+        val userSessionToken = getSharedPreferences("waiter_session", MODE_PRIVATE)
+            .getString("user_session_token", null)
+        if (userSessionToken.isNullOrBlank()) {
+            loginPanel.visibility = View.VISIBLE
+            waiterPanel.visibility = View.GONE
+            return
+        }
+        setBusy(true, "Carregando mesas e comandas pendentes...")
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Request.Builder()
+                    .url("$apiBaseUrl/api/stone-terminals/work-items")
+                    .get()
+                    .header("Accept", "application/json")
+                    .header("Authorization", "Bearer $userSessionToken")
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val code = runCatching { JSONObject(raw).optString("error") }.getOrNull().orEmpty()
+                        error(code.ifBlank { "Falha ao carregar pedidos (${response.code})" })
+                    }
+                    JSONObject(raw).optJSONArray("items") ?: org.json.JSONArray()
+                }
+            }
+        }
+        result.onSuccess { items ->
+            currentWorkItems = items
+            renderWorkItems(items)
+            setBusy(false, if (items.length() == 0) "Nenhuma mesa ou comanda pendente" else "Selecione uma mesa ou comanda")
+        }.onFailure { error ->
+            setBusy(false, "Não foi possível carregar as mesas e comandas")
+            toast(error.message ?: "Erro ao carregar pedidos")
+            if (error.message == "STONE_USER_SESSION_INVALID") {
+                getSharedPreferences("waiter_session", MODE_PRIVATE).edit().clear().commit()
+                waiterPanel.visibility = View.GONE
+                loginPanel.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun renderWorkItems(items: org.json.JSONArray) {
+        workItemsContainer.removeAllViews()
+        orderDetailPanel.visibility = View.GONE
+        workItemsContainer.visibility = View.VISIBLE
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val isComanda = item.optBoolean("isComanda", false)
+            if (isComanda != showCommands) continue
+            val orderId = item.optString("orderId")
+            val tableId = item.optString("tableId").takeIf { it.isNotBlank() && it != "null" }
+            val label = if (item.optBoolean("isComanda", false)) {
+                "Comanda ${tableId ?: orderId}"
+            } else {
+                "Mesa ${tableId ?: orderId}"
+            }
+            val customer = item.optString("customerName").takeIf { it.isNotBlank() && it != "null" }
+            val subtitle = listOfNotNull(customer, "Pedido $orderId").joinToString(" · ")
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(18, 14, 18, 14)
+                background = GradientDrawable().apply {
+                    cornerRadius = 18f
+                    setColor(if (isComanda) Color.rgb(238, 246, 252) else Color.WHITE)
+                    setStroke(1, Color.rgb(213, 225, 235))
+                }
+                setOnClickListener { lifecycleScope.launch { loadOrderDetail(orderId, label) } }
+                contentDescription = "Abrir $label"
+            }
+            card.addView(TextView(this).apply {
+                text = label
+                setTextColor(Color.rgb(23, 50, 77))
+                textSize = 19f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            card.addView(TextView(this).apply {
+                text = subtitle
+                setTextColor(Color.rgb(83, 103, 122))
+                textSize = 13f
+                setPadding(0, 4, 0, 2)
+            })
+            card.addView(TextView(this).apply {
+                text = formatCurrency(item.optDouble("amount", 0.0))
+                setTextColor(Color.rgb(22, 160, 133))
+                textSize = 20f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            workItemsContainer.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(0, 0, 0, 12)
+            })
+        }
+        val hasItems = (0 until items.length()).any { items.optJSONObject(it)?.optBoolean("isComanda", false) == showCommands }
+        if (!hasItems) workItemsContainer.addView(TextView(this).apply {
+            text = if (showCommands) "Nenhuma comanda pendente" else "Nenhuma mesa pendente"
+            setTextColor(Color.rgb(83, 103, 122))
+            textSize = 16f
+            setPadding(8, 18, 8, 18)
+        })
+        tablesTabButton.alpha = if (showCommands) 0.55f else 1.0f
+        commandsTabButton.alpha = if (showCommands) 1.0f else 0.55f
+    }
+
+    private suspend fun loadOrderDetail(orderId: String, label: String) {
+        val userSessionToken = getSharedPreferences("waiter_session", MODE_PRIVATE)
+            .getString("user_session_token", null)
+        if (userSessionToken.isNullOrBlank()) return
+        setBusy(true, "Consultando detalhes da conta...")
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Request.Builder()
+                    .url("$apiBaseUrl/api/stone-terminals/work-items/${Uri.encode(orderId)}")
+                    .get()
+                    .header("Accept", "application/json")
+                    .header("Authorization", "Bearer $userSessionToken")
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) error("Não foi possível consultar a conta (${response.code})")
+                    JSONObject(raw).getJSONObject("order")
+                }
+            }
+        }
+        result.onSuccess { order ->
+            orderDetailItems.removeAllViews()
+            val items = order.optJSONArray("items") ?: org.json.JSONArray()
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: continue
+                orderDetailItems.addView(TextView(this).apply {
+                    text = "${item.optInt("quantity", 1)}x ${item.optString("name", "Item")}  —  ${formatCurrency(item.optDouble("price", 0.0))}"
+                    setTextColor(Color.rgb(23, 50, 77))
+                    textSize = 16f
+                    setPadding(14, 12, 14, 12)
+                    setBackgroundColor(if (index % 2 == 0) Color.rgb(246, 249, 252) else Color.WHITE)
+                })
+            }
+            orderDetailTitle.text = label
+            currentOrderId = order.optString("id")
+            if (orderDetailItems.childCount == 0) {
+                orderDetailItems.addView(TextView(this).apply {
+                    text = "Nenhum item ativo"
+                    setTextColor(Color.rgb(83, 103, 122))
+                    textSize = 16f
+                    setPadding(14, 12, 14, 12)
+                })
+            }
+            orderDetailAmount.text = "Valor oficial: ${formatCurrency(order.optDouble("amount", 0.0))}"
+            workItemsContainer.visibility = View.GONE
+            orderDetailPanel.visibility = View.VISIBLE
+            setBusy(false, "Conta consultada")
+        }.onFailure { error ->
+            setBusy(false, "Não foi possível consultar a conta")
+            toast(error.message ?: "Erro ao consultar detalhes")
+        }
+    }
+
+    private suspend fun createPaymentAttempt(paymentMethod: String) {
+        val userSessionToken = getSharedPreferences("waiter_session", MODE_PRIVATE)
+            .getString("user_session_token", null)
+        val orderId = currentOrderId
+        if (userSessionToken.isNullOrBlank() || orderId.isNullOrBlank()) {
+            toast("Selecione uma conta antes de escolher o pagamento")
+            return
+        }
+        setBusy(true, "Validando valor oficial e criando tentativa...")
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val idempotencyKey = UUID.randomUUID().toString()
+                val payload = JSONObject().apply {
+                    put("orderId", orderId)
+                    put("paymentMethod", paymentMethod)
+                    put("idempotencyKey", idempotencyKey)
+                }
+                val request = Request.Builder()
+                    .url("$apiBaseUrl/api/stone-terminals/payment-attempts")
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer $userSessionToken")
+                    .header("Idempotency-Key", idempotencyKey)
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val code = runCatching { JSONObject(raw).optString("error") }.getOrNull().orEmpty()
+                        error(code.ifBlank { "Não foi possível criar a tentativa (${response.code})" })
+                    }
+                    JSONObject(raw)
+                }
+            }
+        }
+        result.onSuccess { attempt ->
+            pendingPaymentAttemptId = attempt.optString("paymentAttemptId")
+            setBusy(false, "Tentativa criada · ${formatCurrency(attempt.optDouble("amount", 0.0))} · $paymentMethod")
+            toast("Tentativa registrada. A integração Stone será iniciada na próxima etapa.")
+            // A chamada nativa permanece encapsulada em StonePaymentGateway.
+            // Ela será acionada somente após a validação do contrato Stone no terminal.
+        }.onFailure { error ->
+            setBusy(false, "Pagamento não iniciado")
+            toast(error.message ?: "Não foi possível criar a tentativa de pagamento")
+        }
+    }
+
+    private fun formatCurrency(value: Double): String =
+        java.text.NumberFormat.getCurrencyInstance(java.util.Locale("pt", "BR")).format(value)
+
+    private fun printReceipt() {
+        val orderId = currentOrderId ?: return
+        showStatus("Comprovante preparado para a conta $orderId")
+        toast("A impressão nativa será conectada à impressora Stone na próxima etapa")
+    }
+
+    private fun extractActivationToken(qrContent: String): String {
+        val content = qrContent.trim()
+        runCatching {
+            val json = JSONObject(content)
+            json.optString("activationToken").trim().ifBlank { null }
+        }.getOrNull()?.let { return it }
+
+        runCatching {
+            val uri = Uri.parse(content)
+            uri.getQueryParameter("token")?.trim()?.ifBlank { null }
+        }.getOrNull()?.let { return it }
+
+        return content
+    }
+
+    private fun parseActivationResponse(raw: String): ActivationResponse {
+        val json = JSONObject(raw)
+        check(json.optBoolean("activated", true)) { json.optString("message", "Ativação recusada") }
+        val sessionToken = json.optString("terminalSessionToken").trim()
+        check(sessionToken.isNotBlank()) { "Servidor não retornou uma sessão de terminal" }
+        return ActivationResponse(
+            terminalId = json.getString("terminalId"),
+            companyId = json.getString("companyId"),
+            companyName = json.optString("companyName", "Estabelecimento"),
+            sessionToken = sessionToken
+        )
+    }
+
+    private fun parseTerminalConfiguration(raw: String): TerminalConfiguration {
+        val json = JSONObject(raw)
+        return TerminalConfiguration(
+            companyName = json.optString("companyName", "Estabelecimento"),
+            tablesCount = json.optJSONArray("tables")?.length() ?: 0,
+            commandsCount = json.optJSONArray("commands")?.length() ?: 0
+        )
+    }
+
+    private fun saveActivation(activation: ActivationResponse) {
+        getSharedPreferences("terminal_session", MODE_PRIVATE).edit()
+            .putString("terminal_id", activation.terminalId)
+            .putString("company_id", activation.companyId)
+            .putString("company_name", activation.companyName)
+            .putString("terminal_session_token", activation.sessionToken)
+            .commit()
+    }
+
+    private fun saveConfiguration(config: TerminalConfiguration) {
+        getSharedPreferences("terminal_config", MODE_PRIVATE).edit()
+            .putString("company_name", config.companyName)
+            .putInt("tables_count", config.tablesCount)
+            .putInt("commands_count", config.commandsCount)
+            .commit()
+    }
+
+    private fun clearActivation() {
+        getSharedPreferences("terminal_session", MODE_PRIVATE).edit().clear().commit()
+        getSharedPreferences("terminal_config", MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private fun getOrCreateDeviceId(): String {
+        val preferences = getSharedPreferences("terminal_identity", MODE_PRIVATE)
+        preferences.getString("device_id", null)?.let { return it }
+        val created = UUID.randomUUID().toString()
+        preferences.edit().putString("device_id", created).apply()
+        return created
+    }
+
+    private fun readTerminalSerial(): String = android.os.Build.SERIAL ?: "UNKNOWN"
+
+    private fun setBusy(busy: Boolean, message: String) {
+        scanButton.isEnabled = !busy
+        showStatus(message)
+    }
+
+    private fun showStatus(message: String) {
+        statusText.text = message
+        Log.i(TAG, message)
+    }
+
+    private fun toast(message: String) {
+        runOnUiThread {
+            notificationText.text = message
+            notificationText.visibility = View.VISIBLE
+        }
+    }
+
+    private fun hideKeyboard() {
+        val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        manager.hideSoftInputFromWindow(pinInput.windowToken, 0)
+    }
+}
+
+data class ActivationResponse(
+    val terminalId: String,
+    val companyId: String,
+    val companyName: String,
+    val sessionToken: String
+)
+
+data class TerminalConfiguration(
+    val companyName: String,
+    val tablesCount: Int,
+    val commandsCount: Int
+)

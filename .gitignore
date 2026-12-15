@@ -1,0 +1,29 @@
+# Gradle
+.gradle/
+/build/
+*/build/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Local SDK configuration
+local.properties
+
+# Generated APKs and bundles
+*.apk
+*.aab
+*.apks
+
+# Signing material
+*.jks
+*.keystore
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temporary logs
+*.log
