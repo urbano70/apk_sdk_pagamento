@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var freeTablesFilterButton: Button
     private lateinit var occupiedTablesFilterButton: Button
     private lateinit var printReceiptButton: Button
+    private lateinit var viewAllItemsButton: Button
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -74,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private var currentOrderId: String? = null
     private var currentWorkItems = org.json.JSONArray()
     private var currentTables = org.json.JSONArray()
+    private var currentOrderItems = org.json.JSONArray()
     private var showCommands = false
     private var tableFilter = "ALL"
 
@@ -127,6 +129,7 @@ class MainActivity : AppCompatActivity() {
         freeTablesFilterButton = findViewById(R.id.freeTablesFilterButton)
         occupiedTablesFilterButton = findViewById(R.id.occupiedTablesFilterButton)
         printReceiptButton = findViewById(R.id.printReceiptButton)
+        viewAllItemsButton = findViewById(R.id.viewAllItemsButton)
         findViewById<View>(R.id.rootScroll).requestFocus()
         styleBrandControls()
         scanButton.setOnClickListener { launchQrScanner() }
@@ -149,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         freeTablesFilterButton.setOnClickListener { tableFilter = "FREE"; renderSalon(currentTables) }
         occupiedTablesFilterButton.setOnClickListener { tableFilter = "OCCUPIED"; renderSalon(currentTables) }
         printReceiptButton.setOnClickListener { printReceipt() }
+        viewAllItemsButton.setOnClickListener { showAllItemsDialog() }
 
         val savedSession = getSharedPreferences("terminal_session", MODE_PRIVATE)
             .getString("terminal_session_token", null)
@@ -673,15 +677,15 @@ class MainActivity : AppCompatActivity() {
         result.onSuccess { order ->
             orderDetailItems.removeAllViews()
             val items = order.optJSONArray("items") ?: org.json.JSONArray()
-            for (index in 0 until items.length()) {
+            currentOrderItems = items
+            val previewCount = if (items.length() > 4) 3 else items.length()
+            for (index in 0 until previewCount) {
                 val item = items.optJSONObject(index) ?: continue
-                orderDetailItems.addView(TextView(this).apply {
-                    text = "${item.optInt("quantity", 1)}x ${item.optString("name", "Item")}  —  ${formatCurrency(item.optDouble("price", 0.0))}"
-                    setTextColor(Color.rgb(23, 50, 77))
-                    textSize = 13f
-                    setPadding(12, 10, 12, 10)
-                    setBackgroundColor(if (index % 2 == 0) Color.rgb(220, 235, 226) else Color.WHITE)
-                })
+                orderDetailItems.addView(createCompactItemView(item, index))
+            }
+            viewAllItemsButton.visibility = if (items.length() > previewCount) View.VISIBLE else View.GONE
+            if (items.length() > previewCount) {
+                viewAllItemsButton.text = "Ver itens (${items.length()})"
             }
             orderDetailTitle.text = label
             currentOrderId = order.optString("id")
@@ -703,6 +707,101 @@ class MainActivity : AppCompatActivity() {
             setBusy(false, "Não foi possível consultar a conta")
             toast(error.message ?: "Erro ao consultar detalhes")
         }
+    }
+
+    private fun createCompactItemView(item: JSONObject, index: Int): View {
+        val quantity = item.optInt("quantity", 1).coerceAtLeast(1)
+        val lineTotal = item.optDouble("price", 0.0)
+        return TextView(this).apply {
+            text = "${quantity}x ${item.optString("name", "Item")}  —  ${formatCurrency(lineTotal)}"
+            setTextColor(Color.rgb(23, 50, 77))
+            textSize = 13f
+            setPadding(12, 10, 12, 10)
+            setBackgroundColor(if (index % 2 == 0) Color.rgb(220, 235, 226) else Color.WHITE)
+        }
+    }
+
+    private fun showAllItemsDialog() {
+        val dialog = android.app.Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 24, 20, 20)
+            setBackgroundColor(Color.rgb(244, 247, 245))
+        }
+        root.addView(TextView(this).apply {
+            text = "Itens lançados"
+            textSize = 23f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(3, 5, 5))
+            setPadding(0, 0, 0, 14)
+        })
+
+        val itemsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (index in 0 until currentOrderItems.length()) {
+            val item = currentOrderItems.optJSONObject(index) ?: continue
+            val quantity = item.optInt("quantity", 1).coerceAtLeast(1)
+            val lineTotal = item.optDouble("price", 0.0)
+            val unitPrice = lineTotal / quantity
+            val itemCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(14, 12, 14, 12)
+                setBackgroundColor(if (index % 2 == 0) Color.rgb(220, 235, 226) else Color.WHITE)
+            }
+            itemCard.addView(TextView(this).apply {
+                text = "${quantity}x ${item.optString("name", "Item")}"
+                textSize = 16f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.rgb(23, 50, 77))
+            })
+            itemCard.addView(TextView(this).apply {
+                text = "Valor unitário: ${formatCurrency(unitPrice)}"
+                textSize = 13f
+                setTextColor(Color.rgb(83, 103, 122))
+                setPadding(0, 5, 0, 0)
+            })
+            itemCard.addView(TextView(this).apply {
+                text = "Valor total: ${formatCurrency(lineTotal)}"
+                textSize = 15f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.rgb(3, 5, 5))
+                setPadding(0, 3, 0, 0)
+            })
+            itemsContainer.addView(itemCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, if (index == 0) 0 else 6, 0, 0)
+            })
+        }
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(itemsContainer)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(TextView(this).apply {
+            text = "Valor da conta: ${formatCurrency(currentOrderItemsSum())}"
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(3, 5, 5))
+            setPadding(0, 14, 0, 8)
+        })
+        root.addView(Button(this).apply {
+            text = "Voltar"
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        dialog.setContentView(root)
+        dialog.setOnShowListener {
+            dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        dialog.show()
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+
+    private fun currentOrderItemsSum(): Double {
+        var total = 0.0
+        for (index in 0 until currentOrderItems.length()) {
+            total += currentOrderItems.optJSONObject(index)?.optDouble("price", 0.0) ?: 0.0
+        }
+        return total
     }
 
     private suspend fun createPaymentAttempt(paymentMethod: String) {
