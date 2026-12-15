@@ -507,7 +507,7 @@ class MainActivity : AppCompatActivity() {
         }
         var row: LinearLayout? = null
         for ((index, table) in filteredTables.withIndex()) {
-            if (index % 3 == 0) {
+            if (index % 4 == 0) {
                 row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 grid.addView(row, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     setMargins(0, 0, 0, 8)
@@ -515,7 +515,7 @@ class MainActivity : AppCompatActivity() {
             }
             val card = createTableCard(table, index)
             row?.addView(card, LinearLayout.LayoutParams(0, 124, 1f).apply {
-                setMargins(if (index % 3 == 0) 0 else 5, 0, 5, 0)
+                setMargins(if (index % 4 == 0) 0 else 4, 0, 4, 0)
             })
         }
         if (filteredTables.isEmpty()) {
