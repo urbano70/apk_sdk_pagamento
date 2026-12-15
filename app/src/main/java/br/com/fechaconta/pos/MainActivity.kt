@@ -2,6 +2,7 @@ package br.com.fechaconta.pos
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.inputmethod.InputMethodManager
@@ -104,6 +105,7 @@ class MainActivity : AppCompatActivity() {
         commandsTabButton = findViewById(R.id.commandsTabButton)
         printReceiptButton = findViewById(R.id.printReceiptButton)
         findViewById<View>(R.id.rootScroll).requestFocus()
+        styleBrandControls()
         scanButton.setOnClickListener { launchQrScanner() }
         loginButton.setOnClickListener {
             lifecycleScope.launch { loginOperator(pinInput.text?.toString().orEmpty()) }
@@ -395,8 +397,14 @@ class MainActivity : AppCompatActivity() {
                 setPadding(18, 14, 18, 14)
                 background = GradientDrawable().apply {
                     cornerRadius = 18f
-                    setColor(if (isComanda) Color.rgb(238, 246, 252) else Color.WHITE)
-                    setStroke(1, Color.rgb(213, 225, 235))
+                    if (isComanda) {
+                        setColor(Color.rgb(255, 255, 255))
+                        setStroke(2, Color.rgb(3, 5, 5))
+                    } else {
+                        orientation = GradientDrawable.Orientation.TL_BR
+                        colors = intArrayOf(Color.rgb(255, 251, 235), Color.rgb(254, 243, 199))
+                        setStroke(2, Color.rgb(217, 119, 6))
+                    }
                 }
                 setOnClickListener { lifecycleScope.launch { loadOrderDetail(orderId, label) } }
                 contentDescription = "Abrir $label"
@@ -422,6 +430,9 @@ class MainActivity : AppCompatActivity() {
             workItemsContainer.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
                 setMargins(0, 0, 0, 12)
             })
+            card.alpha = 0f
+            card.translationY = 8f
+            card.animate().alpha(1f).translationY(0f).setDuration(320L).setStartDelay(index * 35L).start()
         }
         val hasItems = (0 until items.length()).any { items.optJSONObject(it)?.optBoolean("isComanda", false) == showCommands }
         if (!hasItems) workItemsContainer.addView(TextView(this).apply {
@@ -430,8 +441,8 @@ class MainActivity : AppCompatActivity() {
             textSize = 16f
             setPadding(8, 18, 8, 18)
         })
-        tablesTabButton.alpha = if (showCommands) 0.55f else 1.0f
-        commandsTabButton.alpha = if (showCommands) 1.0f else 0.55f
+        styleTab(tablesTabButton, !showCommands)
+        styleTab(commandsTabButton, showCommands)
     }
 
     private suspend fun loadOrderDetail(orderId: String, label: String) {
@@ -536,6 +547,28 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatCurrency(value: Double): String =
         java.text.NumberFormat.getCurrencyInstance(java.util.Locale("pt", "BR")).format(value)
+
+    private fun styleBrandControls() {
+        val neon = ColorStateList.valueOf(Color.rgb(143, 246, 7))
+        scanButton.backgroundTintList = neon
+        loginButton.backgroundTintList = neon
+        printReceiptButton.backgroundTintList = neon
+        payCreditButton.backgroundTintList = neon
+        payDebitButton.backgroundTintList = neon
+        payPixButton.backgroundTintList = neon
+        listOf(scanButton, loginButton, printReceiptButton, payCreditButton, payDebitButton, payPixButton)
+            .forEach { it.setTextColor(Color.rgb(3, 5, 5)) }
+        styleTab(tablesTabButton, true)
+        styleTab(commandsTabButton, false)
+    }
+
+    private fun styleTab(button: Button, active: Boolean) {
+        button.backgroundTintList = ColorStateList.valueOf(
+            if (active) Color.rgb(143, 246, 7) else Color.rgb(231, 236, 233)
+        )
+        button.setTextColor(Color.rgb(3, 5, 5))
+        button.alpha = if (active) 1f else 0.72f
+    }
 
     private fun printReceipt() {
         val orderId = currentOrderId ?: return
