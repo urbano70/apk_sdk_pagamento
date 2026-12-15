@@ -76,13 +76,17 @@
             android:layout_marginBottom="18dp"
             android:gravity="center"
             android:text="Leia o QR Code de ativação para iniciar"
-            android:textColor="#53677A"
+            android:textColor="#4A5753"
             android:textSize="15sp" />
 
         <Button
             android:id="@+id/scanButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:backgroundTint="#8FF607"
+            android:textColor="#030505"
+            android:textStyle="bold"
             android:text="Ativar terminal por QR Code" />
 
         <LinearLayout
@@ -90,6 +94,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
+            android:background="@drawable/credential_card"
             android:orientation="vertical"
             android:visibility="gone">
             <TextView
@@ -104,7 +109,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
+                android:background="@drawable/pin_field"
                 android:hint="PIN de 4 dígitos"
+                android:textColor="#030505"
+                android:textColorHint="#86938F"
                 android:inputType="numberPassword"
                 android:maxLength="4"
                 android:gravity="center"
@@ -114,6 +122,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
+                android:backgroundTint="#8FF607"
+                android:textColor="#030505"
+                android:textStyle="bold"
                 android:text="Entrar" />
         </LinearLayout>
 
