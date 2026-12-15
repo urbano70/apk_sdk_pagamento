@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var statusText: TextView
     private lateinit var notificationText: TextView
+    private lateinit var activationPanel: LinearLayout
     private lateinit var scanButton: Button
     private lateinit var loginPanel: LinearLayout
     private lateinit var pinInput: EditText
@@ -86,6 +87,7 @@ class MainActivity : AppCompatActivity() {
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         statusText = findViewById(R.id.statusText)
         notificationText = findViewById(R.id.notificationText)
+        activationPanel = findViewById(R.id.activationPanel)
         scanButton = findViewById(R.id.scanButton)
         loginPanel = findViewById(R.id.loginPanel)
         pinInput = findViewById(R.id.pinInput)
@@ -126,10 +128,12 @@ class MainActivity : AppCompatActivity() {
         val savedSession = getSharedPreferences("terminal_session", MODE_PRIVATE)
             .getString("terminal_session_token", null)
         if (!savedSession.isNullOrBlank()) {
+            activationPanel.visibility = android.view.View.GONE
             scanButton.visibility = android.view.View.GONE
             setBusy(true, "Terminal ativado. Restaurando configuração...")
             lifecycleScope.launch { loadInitialConfiguration(savedSession) }
         } else {
+            activationPanel.visibility = android.view.View.VISIBLE
             scanButton.visibility = android.view.View.VISIBLE
         }
     }
@@ -252,6 +256,7 @@ class MainActivity : AppCompatActivity() {
         result.onSuccess { config ->
             saveConfiguration(config)
             setBusy(false, "Pronto: ${config.companyName} · ${config.tablesCount} mesas · ${config.commandsCount} comandas")
+            activationPanel.visibility = View.GONE
             scanButton.visibility = android.view.View.GONE
             loginPanel.visibility = View.VISIBLE
             pinInput.clearFocus()
@@ -260,9 +265,11 @@ class MainActivity : AppCompatActivity() {
             Log.e(TAG, "Falha na configuração", error)
             if (error.message == "STONE_TERMINAL_SESSION_INVALID") {
                 clearActivation()
+                activationPanel.visibility = View.VISIBLE
                 scanButton.visibility = android.view.View.VISIBLE
                 setBusy(false, "Sessão expirada. Leia um novo QR Code para ativar.")
             } else {
+                activationPanel.visibility = View.VISIBLE
                 setBusy(false, message)
             }
             loginPanel.visibility = android.view.View.GONE

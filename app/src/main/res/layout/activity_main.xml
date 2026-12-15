@@ -10,13 +10,18 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
         android:orientation="vertical"
-            android:padding="16dp"
-            android:background="#F4F7F5">
+        android:paddingStart="20dp"
+        android:paddingTop="20dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="28dp"
+        android:background="#F4F7F5">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
             android:background="@drawable/brand_capsule"
             android:gravity="center_vertical"
             android:orientation="horizontal">
@@ -68,26 +73,65 @@
             android:textSize="14sp"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/statusText"
+        <LinearLayout
+            android:id="@+id/activationPanel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:layout_marginBottom="18dp"
-            android:gravity="center"
-            android:text="Leia o QR Code de ativação para iniciar"
-            android:textColor="#4A5753"
-            android:textSize="15sp" />
+            android:layout_marginTop="42dp"
+            android:background="@drawable/credential_card"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingStart="22dp"
+            android:paddingTop="24dp"
+            android:paddingEnd="22dp"
+            android:paddingBottom="24dp">
 
-        <Button
-            android:id="@+id/scanButton"
+            <ImageView
+                android:layout_width="58dp"
+                android:layout_height="58dp"
+                android:contentDescription="Logo FechaConta"
+                android:src="@drawable/fechaconta_logo" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Ative seu terminal"
+                android:textColor="#030505"
+                android:textSize="21sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/statusText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:text="Leia o QR Code de ativação para iniciar"
+                android:textColor="#4A5753"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/scanButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:backgroundTint="#8FF607"
+                android:text="Ativar terminal por QR Code"
+                android:textAllCaps="false"
+                android:textColor="#030505"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:backgroundTint="#8FF607"
-            android:textColor="#030505"
-            android:textStyle="bold"
-            android:text="Ativar terminal por QR Code" />
+            android:layout_marginTop="18dp"
+            android:gravity="center"
+            android:text="Ativação segura para iniciar sua operação"
+            android:textColor="#86938F"
+            android:textSize="12sp" />
 
         <LinearLayout
             android:id="@+id/loginPanel"
