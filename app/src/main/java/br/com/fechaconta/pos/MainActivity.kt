@@ -514,7 +514,7 @@ class MainActivity : AppCompatActivity() {
                 })
             }
             val card = createTableCard(table, index)
-            row?.addView(card, LinearLayout.LayoutParams(0, 124, 1f).apply {
+            row?.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(if (index % 4 == 0) 0 else 4, 0, 4, 0)
             })
         }
@@ -570,10 +570,10 @@ class MainActivity : AppCompatActivity() {
             ?: position + 1
         val occupied = isOccupiedTable(table)
         val label = table.optString("name").ifBlank { "Mesa ${number.toString().padStart(2, '0')}" }
-        val card = LinearLayout(this).apply {
+        val card = TableCardLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(9, 8, 8, 7)
+            setPadding(10, 10, 10, 9)
             background = GradientDrawable().apply {
                 cornerRadius = 18f
                 if (occupied) {
@@ -671,7 +671,7 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.rgb(23, 50, 77))
                     textSize = 16f
                     setPadding(14, 12, 14, 12)
-                    setBackgroundColor(if (index % 2 == 0) Color.rgb(246, 249, 252) else Color.WHITE)
+                    setBackgroundColor(if (index % 2 == 0) Color.rgb(232, 237, 235) else Color.WHITE)
                 })
             }
             orderDetailTitle.text = label
@@ -684,7 +684,7 @@ class MainActivity : AppCompatActivity() {
                     setPadding(14, 12, 14, 12)
                 })
             }
-            orderDetailAmount.text = "Valor oficial: ${formatCurrency(order.optDouble("amount", 0.0))}"
+            orderDetailAmount.text = "Valor Total: ${formatCurrency(order.optDouble("amount", 0.0))}"
             workItemsContainer.visibility = View.GONE
             tableFilters.visibility = View.GONE
             orderDetailPanel.visibility = View.VISIBLE
@@ -869,6 +869,17 @@ class MainActivity : AppCompatActivity() {
     private fun hideKeyboard() {
         val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         manager.hideSoftInputFromWindow(pinInput.windowToken, 0)
+    }
+}
+
+private class TableCardLayout(context: Context) : LinearLayout(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val width = measuredWidth
+        if (width > 0) {
+            // Mantém todas as mesas com o mesmo tamanho, com leve proporção vertical.
+            setMeasuredDimension(width, (width * 1.04f).toInt())
+        }
     }
 }
 

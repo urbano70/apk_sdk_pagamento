@@ -124,15 +124,6 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:gravity="center"
-            android:text="Ativação segura para iniciar sua operação"
-            android:textColor="#86938F"
-            android:textSize="12sp" />
-
         <LinearLayout
             android:id="@+id/loginPanel"
             android:layout_width="match_parent"
@@ -273,41 +264,54 @@
                 android:orientation="vertical"
                 android:padding="14dp"
                 android:visibility="gone">
-                <Button
-                    android:id="@+id/backToWorkItemsButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minHeight="0dp"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:text="‹  Salão"
-                    android:textAllCaps="false"
-                    android:textColor="#030505" />
-                <TextView
-                    android:id="@+id/orderDetailTitle"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textColor="#030505"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
-                <LinearLayout
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <Button
+                        android:id="@+id/backToWorkItemsButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="0dp"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="‹  Salão"
+                        android:textAllCaps="false"
+                        android:textColor="#030505" />
+                    <TextView
+                        android:id="@+id/orderDetailTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:gravity="end|center_vertical"
+                        android:textColor="#030505"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+                <ScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="150dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/credential_card"
+                    android:fillViewport="true">
+                    <LinearLayout
                     android:id="@+id/orderDetailItems"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/credential_card"
                     android:orientation="vertical" />
+                </ScrollView>
                 <TextView
                     android:id="@+id/orderDetailAmount"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="8dp"
                     android:background="@drawable/total_amount_card"
                     android:gravity="center_vertical"
-                    android:padding="14dp"
+                    android:padding="9dp"
                     android:textColor="#8FF607"
-                    android:textSize="22sp"
+                    android:textSize="18sp"
                     android:textStyle="bold" />
                 <Button
                     android:id="@+id/printReceiptButton"
