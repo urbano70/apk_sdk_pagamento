@@ -271,6 +271,16 @@
                 android:layout_marginTop="18dp"
                 android:orientation="vertical"
                 android:visibility="gone">
+                <Button
+                    android:id="@+id/backToWorkItemsButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="0dp"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:text="‹  Salão"
+                    android:textAllCaps="false"
+                    android:textColor="#030505" />
                 <TextView
                     android:id="@+id/orderDetailTitle"
                     android:layout_width="match_parent"
@@ -323,12 +333,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="PIX" />
-                <Button
-                    android:id="@+id/backToWorkItemsButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Voltar para mesas e comandas" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

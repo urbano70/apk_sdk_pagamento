@@ -126,6 +126,7 @@ class MainActivity : AppCompatActivity() {
         backToWorkItemsButton.setOnClickListener {
             orderDetailPanel.visibility = View.GONE
             workItemsContainer.visibility = View.VISIBLE
+            tableFilters.visibility = if (showCommands) View.GONE else View.VISIBLE
             lifecycleScope.launch { loadWorkItems() }
         }
         payCreditButton.setOnClickListener { lifecycleScope.launch { createPaymentAttempt("CREDIT") } }
@@ -506,15 +507,15 @@ class MainActivity : AppCompatActivity() {
         }
         var row: LinearLayout? = null
         for ((index, table) in filteredTables.withIndex()) {
-            if (index % 4 == 0) {
+            if (index % 3 == 0) {
                 row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 grid.addView(row, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     setMargins(0, 0, 0, 8)
                 })
             }
             val card = createTableCard(table, index)
-            row?.addView(card, LinearLayout.LayoutParams(0, 116, 1f).apply {
-                setMargins(if (index % 4 == 0) 0 else 4, 0, 4, 0)
+            row?.addView(card, LinearLayout.LayoutParams(0, 124, 1f).apply {
+                setMargins(if (index % 3 == 0) 0 else 5, 0, 5, 0)
             })
         }
         if (filteredTables.isEmpty()) {
@@ -532,6 +533,7 @@ class MainActivity : AppCompatActivity() {
     private fun createSummaryCard(title: String, count: Int, accent: Int, occupied: Boolean): View {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
             setPadding(10, 10, 10, 9)
             background = GradientDrawable().apply {
                 cornerRadius = 22f
@@ -547,12 +549,14 @@ class MainActivity : AppCompatActivity() {
         }
         card.addView(TextView(this).apply {
             text = title
+            gravity = android.view.Gravity.CENTER
             textSize = 10f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(if (title == "TODAS") Color.WHITE else accent)
         })
         card.addView(TextView(this).apply {
             text = count.toString()
+            gravity = android.view.Gravity.CENTER
             textSize = 28f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(if (title == "TODAS") Color.rgb(143, 246, 7) else Color.rgb(3, 5, 5))
@@ -682,6 +686,7 @@ class MainActivity : AppCompatActivity() {
             }
             orderDetailAmount.text = "Valor oficial: ${formatCurrency(order.optDouble("amount", 0.0))}"
             workItemsContainer.visibility = View.GONE
+            tableFilters.visibility = View.GONE
             orderDetailPanel.visibility = View.VISIBLE
             setBusy(false, "Conta consultada")
         }.onFailure { error ->
