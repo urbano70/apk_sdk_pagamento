@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var waiterPanel: LinearLayout
     private lateinit var workItemsContainer: LinearLayout
     private lateinit var orderDetailPanel: LinearLayout
+    private lateinit var orderItemsScroll: android.widget.ScrollView
     private lateinit var orderDetailTitle: TextView
     private lateinit var orderDetailItems: LinearLayout
     private lateinit var orderDetailAmount: TextView
@@ -102,6 +103,15 @@ class MainActivity : AppCompatActivity() {
         waiterPanel = findViewById(R.id.waiterPanel)
         workItemsContainer = findViewById(R.id.workItemsContainer)
         orderDetailPanel = findViewById(R.id.orderDetailPanel)
+        orderItemsScroll = findViewById(R.id.orderItemsScroll)
+        orderItemsScroll.setOnTouchListener { view, event ->
+            view.parent.requestDisallowInterceptTouchEvent(true)
+            if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+                view.parent.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
         orderDetailTitle = findViewById(R.id.orderDetailTitle)
         orderDetailItems = findViewById(R.id.orderDetailItems)
         orderDetailAmount = findViewById(R.id.orderDetailAmount)
@@ -217,7 +227,6 @@ class MainActivity : AppCompatActivity() {
                 httpClient.newCall(request).execute().use { response ->
                     val raw = response.body?.string().orEmpty()
                     Log.i(TAG, "Ativação HTTP ${response.code}; corpo=${raw.take(300)}")
-                    toast("Servidor respondeu HTTP ${response.code}")
                     if (!response.isSuccessful) {
                         val message = runCatching {
                             val errorJson = JSONObject(raw)
@@ -237,7 +246,6 @@ class MainActivity : AppCompatActivity() {
             val activation = result.getOrThrow()
             saveActivation(activation)
             setBusy(true, "Ativação aceita. Carregando configuração...")
-            toast("Sessão do terminal recebida")
             showStatus("Terminal ativado para ${activation.companyName}. Carregando dados...")
             lifecycleScope.launch { loadInitialConfiguration(activation.sessionToken) }
         } catch (error: Throwable) {
@@ -347,6 +355,7 @@ class MainActivity : AppCompatActivity() {
             loginPanel.visibility = View.GONE
             waiterPanel.visibility = View.VISIBLE
             orderDetailPanel.visibility = View.GONE
+            notificationText.visibility = View.GONE
             setBusy(false, "Olá, $name · perfil $role")
             lifecycleScope.launch { loadWorkItems() }
         }.onFailure { error ->
@@ -669,9 +678,9 @@ class MainActivity : AppCompatActivity() {
                 orderDetailItems.addView(TextView(this).apply {
                     text = "${item.optInt("quantity", 1)}x ${item.optString("name", "Item")}  —  ${formatCurrency(item.optDouble("price", 0.0))}"
                     setTextColor(Color.rgb(23, 50, 77))
-                    textSize = 16f
-                    setPadding(14, 12, 14, 12)
-                    setBackgroundColor(if (index % 2 == 0) Color.rgb(232, 237, 235) else Color.WHITE)
+                    textSize = 13f
+                    setPadding(12, 10, 12, 10)
+                    setBackgroundColor(if (index % 2 == 0) Color.rgb(220, 235, 226) else Color.WHITE)
                 })
             }
             orderDetailTitle.text = label
@@ -685,6 +694,7 @@ class MainActivity : AppCompatActivity() {
                 })
             }
             orderDetailAmount.text = "Valor Total: ${formatCurrency(order.optDouble("amount", 0.0))}"
+            orderItemsScroll.scrollTo(0, 0)
             workItemsContainer.visibility = View.GONE
             tableFilters.visibility = View.GONE
             orderDetailPanel.visibility = View.VISIBLE
