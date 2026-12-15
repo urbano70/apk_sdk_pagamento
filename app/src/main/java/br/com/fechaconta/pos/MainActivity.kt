@@ -14,6 +14,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.View
+import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.journeyapps.barcodescanner.ScanContract
@@ -386,17 +387,20 @@ class MainActivity : AppCompatActivity() {
         workItemsContainer.removeAllViews()
         orderDetailPanel.visibility = View.GONE
         workItemsContainer.visibility = View.VISIBLE
+
+        if (!showCommands) {
+            renderSalon(items)
+            styleTab(tablesTabButton, true)
+            styleTab(commandsTabButton, false)
+            return
+        }
+
         for (index in 0 until items.length()) {
             val item = items.optJSONObject(index) ?: continue
-            val isComanda = item.optBoolean("isComanda", false)
-            if (isComanda != showCommands) continue
+            if (!item.optBoolean("isComanda", false)) continue
             val orderId = item.optString("orderId")
             val tableId = item.optString("tableId").takeIf { it.isNotBlank() && it != "null" }
-            val label = if (item.optBoolean("isComanda", false)) {
-                "Comanda ${tableId ?: orderId}"
-            } else {
-                "Mesa ${tableId ?: orderId}"
-            }
+            val label = "Comanda ${tableId ?: orderId}"
             val customer = item.optString("customerName").takeIf { it.isNotBlank() && it != "null" }
             val subtitle = listOfNotNull(customer, "Pedido $orderId").joinToString(" · ")
             val card = LinearLayout(this).apply {
@@ -404,14 +408,8 @@ class MainActivity : AppCompatActivity() {
                 setPadding(18, 14, 18, 14)
                 background = GradientDrawable().apply {
                     cornerRadius = 18f
-                    if (isComanda) {
-                        setColor(Color.rgb(255, 255, 255))
-                        setStroke(2, Color.rgb(3, 5, 5))
-                    } else {
-                        orientation = GradientDrawable.Orientation.TL_BR
-                        colors = intArrayOf(Color.rgb(255, 251, 235), Color.rgb(254, 243, 199))
-                        setStroke(2, Color.rgb(217, 119, 6))
-                    }
+                    setColor(Color.rgb(255, 255, 255))
+                    setStroke(2, Color.rgb(3, 5, 5))
                 }
                 setOnClickListener { lifecycleScope.launch { loadOrderDetail(orderId, label) } }
                 contentDescription = "Abrir $label"
@@ -441,15 +439,161 @@ class MainActivity : AppCompatActivity() {
             card.translationY = 8f
             card.animate().alpha(1f).translationY(0f).setDuration(320L).setStartDelay(index * 35L).start()
         }
-        val hasItems = (0 until items.length()).any { items.optJSONObject(it)?.optBoolean("isComanda", false) == showCommands }
+        val hasItems = (0 until items.length()).any { items.optJSONObject(it)?.optBoolean("isComanda", false) == true }
         if (!hasItems) workItemsContainer.addView(TextView(this).apply {
-            text = if (showCommands) "Nenhuma comanda pendente" else "Nenhuma mesa pendente"
+            text = "Nenhuma comanda pendente"
             setTextColor(Color.rgb(83, 103, 122))
             textSize = 16f
             setPadding(8, 18, 8, 18)
         })
-        styleTab(tablesTabButton, !showCommands)
         styleTab(commandsTabButton, showCommands)
+        styleTab(tablesTabButton, false)
+    }
+
+    private fun renderSalon(items: org.json.JSONArray) {
+        val configuredCount = getSharedPreferences("terminal_config", MODE_PRIVATE)
+            .getInt("tables_count", 40)
+        val tableCount = if (configuredCount > 0) configuredCount else 40
+        val occupiedByTable = linkedMapOf<Int, JSONObject>()
+
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            if (item.optBoolean("isComanda", false)) continue
+            val tableNumber = extractTableNumber(item.optString("tableId")) ?: continue
+            occupiedByTable[tableNumber] = item
+        }
+
+        val occupiedCount = occupiedByTable.keys.count { it in 1..tableCount }
+        val freeCount = (tableCount - occupiedCount).coerceAtLeast(0)
+
+        val summaryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 3f
+        }
+        summaryRow.addView(createSummaryCard("MESAS OCUPADAS", occupiedCount, Color.rgb(217, 119, 6), true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, 5, 0) })
+        summaryRow.addView(createSummaryCard("MESAS LIVRES", freeCount, Color.rgb(100, 116, 139), false),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(5, 0, 5, 0) })
+        summaryRow.addView(createSummaryCard("TODAS", tableCount, Color.rgb(3, 5, 5), false),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(5, 0, 0, 0) })
+        workItemsContainer.addView(summaryRow)
+
+        val grid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 14, 0, 0)
+        }
+        var row: LinearLayout? = null
+        for (number in 1..tableCount) {
+            if ((number - 1) % 4 == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                grid.addView(row, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, 0, 0, 8)
+                })
+            }
+            val item = occupiedByTable[number]
+            val card = createTableCard(number, item)
+            row?.addView(card, LinearLayout.LayoutParams(0, 102, 1f).apply {
+                setMargins(if ((number - 1) % 4 == 0) 0 else 4, 0, 4, 0)
+            })
+        }
+        workItemsContainer.addView(grid)
+    }
+
+    private fun createSummaryCard(title: String, count: Int, accent: Int, occupied: Boolean): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(10, 10, 10, 9)
+            background = GradientDrawable().apply {
+                cornerRadius = 22f
+                if (occupied) {
+                    colors = intArrayOf(Color.rgb(255, 251, 235), Color.rgb(254, 243, 199))
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    setStroke(2, accent)
+                } else {
+                    setColor(if (title == "TODAS") Color.rgb(3, 5, 5) else Color.WHITE)
+                    setStroke(1, if (title == "TODAS") Color.rgb(3, 5, 5) else Color.rgb(213, 221, 217))
+                }
+            }
+        }
+        card.addView(TextView(this).apply {
+            text = title
+            textSize = 10f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(if (title == "TODAS") Color.WHITE else accent)
+        })
+        card.addView(TextView(this).apply {
+            text = count.toString()
+            textSize = 28f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(if (title == "TODAS") Color.rgb(143, 246, 7) else Color.rgb(3, 5, 5))
+        })
+        return card
+    }
+
+    private fun createTableCard(number: Int, item: JSONObject?): View {
+        val occupied = item != null
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(9, 8, 8, 7)
+            background = GradientDrawable().apply {
+                cornerRadius = 18f
+                if (occupied) {
+                    colors = intArrayOf(Color.rgb(255, 251, 235), Color.rgb(254, 243, 199))
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    setStroke(2, Color.rgb(217, 119, 6))
+                } else {
+                    setColor(Color.rgb(232, 237, 235))
+                    setStroke(1, Color.rgb(213, 221, 217))
+                }
+            }
+            contentDescription = "Mesa ${number.toString().padStart(2, '0')} ${if (occupied) "ocupada" else "livre"}"
+            setOnClickListener {
+                if (item != null) {
+                    val orderId = item.optString("orderId")
+                    lifecycleScope.launch { loadOrderDetail(orderId, "Mesa ${number.toString().padStart(2, '0')}") }
+                } else {
+                    showStatus("Mesa ${number.toString().padStart(2, '0')} livre")
+                }
+            }
+        }
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(TextView(this).apply {
+            text = number.toString().padStart(2, '0')
+            textSize = 22f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(3, 5, 5))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        titleRow.addView(TextView(this).apply {
+            text = if (occupied) "OCUPADA" else "LIVRE"
+            textSize = 8f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(if (occupied) Color.WHITE else Color.rgb(100, 116, 139))
+            setPadding(5, 3, 5, 3)
+            background = GradientDrawable().apply {
+                cornerRadius = 10f
+                setColor(if (occupied) Color.rgb(217, 119, 6) else Color.TRANSPARENT)
+            }
+        })
+        card.addView(titleRow)
+        card.addView(TextView(this).apply {
+            text = if (occupied) formatCurrency(item?.optDouble("amount", 0.0) ?: 0.0) else "—"
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(if (occupied) Color.rgb(3, 5, 5) else Color.rgb(100, 116, 139))
+            setPadding(0, 12, 0, 0)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        return card
+    }
+
+    private fun extractTableNumber(value: String): Int? {
+        val digits = Regex("\\d+").find(value)?.value ?: return null
+        return digits.toIntOrNull()
     }
 
     private suspend fun loadOrderDetail(orderId: String, label: String) {
