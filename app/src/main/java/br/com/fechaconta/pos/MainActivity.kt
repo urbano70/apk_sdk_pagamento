@@ -551,13 +551,16 @@ class MainActivity : AppCompatActivity() {
         var row: LinearLayout? = null
         for ((index, table) in filteredTables.withIndex()) {
             if (index % 4 == 0) {
-                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    weightSum = 4f
+                }
                 grid.addView(row, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     setMargins(0, 0, 0, 8)
                 })
             }
             val card = createTableCard(table, index)
-            row?.addView(card, LinearLayout.LayoutParams(0, tableCardHeightPx(), 1f).apply {
+            row?.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(if (index % 4 == 0) 0 else 4, 0, 4, 0)
             })
         }
@@ -572,8 +575,6 @@ class MainActivity : AppCompatActivity() {
         workItemsContainer.addView(grid)
         styleTableFilterButtons()
     }
-
-    private fun tableCardHeightPx(): Int = (160 * resources.displayMetrics.density).toInt()
 
     private fun createSummaryCard(title: String, count: Int, accent: Int, occupied: Boolean): View {
         val card = LinearLayout(this).apply {
@@ -1013,7 +1014,16 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
-private class TableCardLayout(context: Context) : LinearLayout(context)
+private class TableCardLayout(context: Context) : LinearLayout(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val width = measuredWidth
+        if (width > 0) {
+            // Mantém a proporção compacta anterior, independentemente do conteúdo.
+            setMeasuredDimension(width, (width * 1.04f).toInt())
+        }
+    }
+}
 
 data class ActivationResponse(
     val terminalId: String,
