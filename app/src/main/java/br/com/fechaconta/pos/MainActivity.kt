@@ -168,36 +168,88 @@ class MainActivity : AppCompatActivity() {
             activationPanel.visibility = android.view.View.VISIBLE
             scanButton.visibility = android.view.View.VISIBLE
         }
+        handleStoneIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleStoneIntent(intent)
+    }
 
+    private fun handleStoneIntent(intent: Intent?) {
         val attemptId = pendingPaymentAttemptId
-        if (attemptId == null || intent == null) return
-
-        val result = StonePaymentGateway.parseResult(intent, attemptId)
-        if (result == null) return
-
-        if (result.success) {
-            showStatus("Pagamento aprovado. Enviando confirmação ao backend...")
-            // Próximo passo: POST idempotente do resultado no backend.
-        } else {
-            showStatus(result.message ?: "Pagamento não aprovado (${result.code ?: "sem código"})")
-        }
-        pendingPaymentAttemptId = null
+            ?: getSharedPreferences("stone_payment", MODE_PRIVATE).getString("attempt_id", null)
+        if (attemptId.isNullOrBlank() || intent == null) return
+        val result = StonePaymentGateway.parseResult(intent, attemptId) ?: return
+        pendingPaymentAttemptId = attemptId
+        lifecycleScope.launch { sendStoneResult(result) }
     }
 
     /** Chamar somente com uma PaymentAttempt criada e validada pelo backend. */
     private fun startStonePayment(attempt: PaymentAttempt) {
         pendingPaymentAttemptId = attempt.paymentAttemptId
+        getSharedPreferences("stone_payment", MODE_PRIVATE).edit()
+            .putString("attempt_id", attempt.paymentAttemptId)
+            .putString("order_id", attempt.orderId)
+            .putLong("amount_cents", attempt.amountCents)
+            .putString("stone_order_reference", attempt.stoneOrderReference)
+            .apply()
         try {
             StonePaymentGateway(this).startPayment(attempt)
             showStatus("Aguardando pagamento no aplicativo Stone...")
         } catch (error: StonePaymentUnavailableException) {
             pendingPaymentAttemptId = null
             showStatus(error.message ?: "Aplicativo Stone indisponível")
+        }
+    }
+
+    private suspend fun sendStoneResult(result: StonePaymentResult) {
+        val paymentPrefs = getSharedPreferences("stone_payment", MODE_PRIVATE)
+        val userToken = getSharedPreferences("waiter_session", MODE_PRIVATE).getString("user_session_token", null)
+        val orderId = paymentPrefs.getString("order_id", null)
+        val amountCents = paymentPrefs.getLong("amount_cents", -1L)
+        if (userToken.isNullOrBlank() || orderId.isNullOrBlank() || amountCents <= 0) {
+            showStatus("Retorno Stone recebido, mas a tentativa local não foi encontrada")
+            return
+        }
+        showStatus(if (result.success) "Pagamento aprovado. Confirmando no servidor..." else "Pagamento não aprovado. Registrando resultado...")
+        val response = withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("status", if (result.success) "APPROVED" else "DECLINED")
+                    put("code", result.code ?: "")
+                    put("amount", amountCents)
+                    put("stoneOrderId", paymentPrefs.getString("stone_order_reference", result.orderId ?: orderId) ?: orderId)
+                    put("atk", result.atk ?: JSONObject.NULL)
+                    put("itk", result.itk ?: JSONObject.NULL)
+                    put("authorizationCode", result.authorizationCode ?: JSONObject.NULL)
+                    put("brand", result.brand ?: JSONObject.NULL)
+                    put("transactionType", result.transactionType ?: JSONObject.NULL)
+                    put("message", result.message ?: JSONObject.NULL)
+                }
+                val request = Request.Builder()
+                    .url("$apiBaseUrl/api/stone-terminals/payment-attempts/${Uri.encode(result.paymentAttemptId)}/result")
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer $userToken")
+                    .build()
+                httpClient.newCall(request).execute().use { responseBody ->
+                    val raw = responseBody.body?.string().orEmpty()
+                    if (!responseBody.isSuccessful) error(runCatching { JSONObject(raw).optString("error") }.getOrNull().orEmpty().ifBlank { "Falha ao confirmar pagamento (${responseBody.code})" })
+                    JSONObject(raw)
+                }
+            }
+        }
+        response.onSuccess { json ->
+            paymentPrefs.edit().clear().apply()
+            pendingPaymentAttemptId = null
+            setBusy(false, if (json.optString("status") == "APPROVED") "Pagamento aprovado e confirmado" else "Pagamento recusado registrado")
+            lifecycleScope.launch { loadWorkItems() }
+        }.onFailure { error ->
+            setBusy(false, "Resultado recebido, mas ainda não confirmado")
+            toast(error.message ?: "Falha ao confirmar o resultado no servidor. Tente atualizar.")
         }
     }
 
@@ -873,11 +925,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
         result.onSuccess { attempt ->
-            pendingPaymentAttemptId = attempt.optString("paymentAttemptId")
-            setBusy(false, "Tentativa criada · ${formatCurrency(attempt.optDouble("amount", 0.0))} · $paymentMethod")
-            toast("Tentativa registrada. A integração Stone será iniciada na próxima etapa.")
-            // A chamada nativa permanece encapsulada em StonePaymentGateway.
-            // Ela será acionada somente após a validação do contrato Stone no terminal.
+            val paymentAttempt = PaymentAttempt(
+                paymentAttemptId = attempt.optString("paymentAttemptId"),
+                amountCents = attempt.optLong("amountCents", Math.round(attempt.optDouble("amount", 0.0) * 100)),
+                transactionType = when (paymentMethod) {
+                    "DEBIT" -> TransactionType.DEBIT
+                    "PIX" -> TransactionType.INSTANT_PAYMENT
+                    else -> TransactionType.CREDIT
+                },
+                orderId = orderId,
+                stoneOrderReference = attempt.optString("stoneOrderReference").ifBlank { null },
+            )
+            startStonePayment(paymentAttempt)
+            setBusy(false, "Aguardando pagamento Stone · ${formatCurrency(attempt.optDouble("amount", 0.0))}")
         }.onFailure { error ->
             setBusy(false, "Pagamento não iniciado")
             toast(error.message ?: "Não foi possível criar a tentativa de pagamento")

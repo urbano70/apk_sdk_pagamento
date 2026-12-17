@@ -12,7 +12,8 @@ data class PaymentAttempt(
     val transactionType: TransactionType,
     val installmentType: InstallmentType = InstallmentType.NONE,
     val installmentCount: Int? = null,
-    val orderId: String
+    val orderId: String,
+    val stoneOrderReference: String? = null
 ) {
     init {
         require(paymentAttemptId.isNotBlank()) { "paymentAttemptId obrigatório" }
@@ -69,10 +70,12 @@ class StonePaymentGateway(
             .appendQueryParameter("amount", attempt.amountCents.toString())
             .appendQueryParameter("editable_amount", "0")
             .appendQueryParameter("transaction_type", attempt.transactionType.wireValue)
-            .appendQueryParameter("installment_type", attempt.installmentType.wireValue)
             .apply {
-                attempt.installmentCount?.let {
-                    appendQueryParameter("installment_count", it.toString())
+                if (attempt.transactionType == TransactionType.CREDIT) {
+                    appendQueryParameter("installment_type", attempt.installmentType.wireValue)
+                    if (attempt.installmentType != InstallmentType.NONE) {
+                        attempt.installmentCount?.let { appendQueryParameter("installment_count", it.toString()) }
+                    }
                 }
             }
             .appendQueryParameter("order_id", attempt.orderId)
